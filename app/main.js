@@ -157,7 +157,7 @@ async function runAccount(account, budget) {
     log(`logged in, space: ${account.space}${DRY_RUN ? ', DRY RUN: nothing is uploaded' : ''}${MAX_FILES ? `, limit ${MAX_FILES} files` : ''}`);
     const failed = loadFailed();
     const tried = new Set();
-    let ok = 0, bad = 0;
+    let ok = 0, bad = 0, stale = 0;
     // Photos hands each session its own share of the queue, 20 entries per call, and the next call brings the next 20.
     // Seen on Photos 1.9.1: the type filter is ignored, so "tried" keeps the calls apart.
     const types = ['photo', 'live_video', 'video'];
@@ -214,7 +214,13 @@ async function runAccount(account, budget) {
         }
         if (MAX_FILES && budget.n >= MAX_FILES) { log('test limit reached'); break; }
         if (!listed) { log('queue is empty'); break; }
-        if (!progress) { log(`queue still lists ${listed} entries, all of them already tried in this run or given up after ${MAX_ATTEMPTS} attempts, see failed.json`); break; }
+        if (progress) { stale = 0; continue; }
+        // A failed file stays in the session's share and Photos adds nothing new to it. A new session gets a new share.
+        if (stopping) break;
+        if (++stale > 3) { log(`queue still lists ${listed} entries, all of them already tried in this run or given up after ${MAX_ATTEMPTS} attempts, see failed.json`); break; }
+        log('only failed files left in this share, signing in again for the next one');
+        await call(s, 'SYNO.API.Auth', 7, 'logout', {}).catch(() => {});
+        s = await login(account);
     }
     log(`${stopping ? 'stopped' : 'finished'}: ${ok} converted, ${bad} failed`);
 }

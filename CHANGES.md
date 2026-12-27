@@ -7,7 +7,7 @@ Based on commit `e01e572` (12 July 2026). Changed in December 2026.
 - `EXIT_ON_FAIL=true` no longer stops the run at the first error. The file is written to `state/failed.json`, the queue goes on, and the file is skipped after three failed runs. It is never marked as broken in Photos.
 - One run at a time on a machine (a lock on an abstract Unix socket, idea from upstream PR #7).
 - An expired session is renewed.
-- Photos hands every session its own share of the queue, 100 entries at a time and 20 per call. Seen on Photos 1.9.1.
+- Photos hands every session its own share of the queue, 100 entries at a time and 20 per call. A file that failed stays in the share and blocks the next one, so the converter signs in again when only such files are left. Seen on Photos 1.9.1.
 - `MAX_FILES` and `DRY_RUN` for a test.
 
 **Conversion**

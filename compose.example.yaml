@@ -5,7 +5,7 @@ services:
     build:
       context: .
       network: host
-    image: synology-media-converter-local:1.1.2-local.4
+    image: synology-media-converter-local:1.1.2-local.5
     container_name: synology-media-converter
     restart: unless-stopped
     init: true
