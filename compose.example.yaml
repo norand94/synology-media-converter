@@ -1,0 +1,53 @@
+name: media-converter
+services:
+  converter:
+    # Host network for the build too: with the DSM firewall on, the Docker bridge can be left without DNS.
+    build:
+      context: .
+      network: host
+    image: synology-media-converter-local:1.1.2-local.4
+    container_name: synology-media-converter
+    restart: unless-stopped
+    init: true
+    # DSM is reached over loopback: no firewall rule, no published port, the password never leaves the NAS.
+    network_mode: host
+    environment:
+      TZ: Etc/UTC   # your time zone, for the nightly run and the log
+      CRON_INTERVAL: "0 3 * * *"
+      EXIT_ON_FAIL: "true"
+      USE_VAAPI: "true"
+      RUN_ON_START: "true"
+      START_DELAY: "120"
+      DSM_URL: http://127.0.0.1:5000
+      PHOTOS_SPACE: shared
+      # First run: convert 6 files, upload nothing. For normal work: MAX_FILES "0", DRY_RUN "false".
+      MAX_FILES: "6"
+      DRY_RUN: "true"
+      MAGICK_THREAD_LIMIT: "1"
+      MAGICK_MEMORY_LIMIT: 256MiB
+      MAGICK_MAP_LIMIT: 512MiB
+      MAGICK_TEMPORARY_PATH: /work
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    volumes:
+      - ./config:/config
+      - ./state:/state
+      - ./work:/work
+      - ./logs:/logs
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE, FOWNER]
+    security_opt:
+      - no-new-privileges:true
+    # One core of a two-core NAS, lowest priority. The DSM kernel has no CFS quota, so "cpus:" would fail.
+    cpuset: "1"
+    cpu_shares: 128
+    mem_limit: 768m
+    memswap_limit: 1280m
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"

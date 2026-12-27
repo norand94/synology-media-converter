@@ -1,0 +1,2 @@
+#!/bin/sh
+exec nice -n 19 ionice -c 3 node /app/main.js
