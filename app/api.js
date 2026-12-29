@@ -8,7 +8,7 @@ async function post(url, body, headers = {}) {
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             return await r.json();
         } catch (e) {
-            if (n >= 4) throw new Error(`${body.method}: ${e.message}${e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : ''}`);
+            if (n >= 4) throw Object.assign(new Error(`${body.method}: ${e.message}${e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : ''}`), { busy: true });
             await new Promise(z => setTimeout(z, 5000 * 2 ** n));
         }
     }
@@ -24,7 +24,7 @@ async function login(a, otp) {
 }
 async function call(s, api, version, method, params) {
     const j = await post(s.url, { api, version, method, ...params }, s.headers());
-    if (!j.success) throw new ApiError(`${api} ${method}`, j.error);
+    if (!j.success) throw Object.assign(new ApiError(`${api} ${method}`, j.error), { busy: true });
     return j.data;
 }
 module.exports = { login, call, ApiError };

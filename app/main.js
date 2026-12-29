@@ -18,12 +18,18 @@ const MAX_FILES = Number(env.MAX_FILES || 0);        // 0 = no limit
 const MAX_ATTEMPTS = Number(env.MAX_ATTEMPTS || 3);  // per file, across runs
 const DRY_RUN = env.DRY_RUN === 'true';              // convert, keep the result, upload nothing
 const MIN_FREE_GB = Number(env.MIN_FREE_GB || 50);
+const RETRY_PAUSE_MIN = Number(env.RETRY_PAUSE_MIN || 30); // wait this long when the NAS looks too busy, then go on
+const BAD_STREAK = 10;                               // failures in a row that point at the NAS, not at the files
+const FREE_PAUSES = 6;                               // up to this pause such failures do not count against a file
+const MAX_PAUSES = 24;                               // pauses without a single success, then wait for the next run
 const SESSION_ERRORS = [105, 106, 107, 119];
 const SIZES = { thumb_xl: 1280, thumb_m: 320, thumb_sm: 240 }; // short edge, XL first: the others derive from it
 
 let stopping = false;
 let current = null;
-for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { stopping = true; if (current) current.kill('SIGTERM'); });
+let wake = null;
+for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { stopping = true; if (current) current.kill('SIGTERM'); if (wake) wake(); });
+const pause = ms => new Promise(z => { const t = setTimeout(z, ms); wake = () => { clearTimeout(t); z(); }; }).then(() => { wake = null; });
 
 function exec(cmd, args, timeoutMs) {
     return new Promise((resolve, reject) => {
@@ -158,6 +164,7 @@ async function runAccount(account, budget) {
     const failed = loadFailed();
     const tried = new Set();
     let ok = 0, bad = 0, stale = 0;
+    let streak = []; // failed since the last success: [id, its previous record]
     // Photos hands each session its own share of the queue, 20 entries per call, and the next call brings the next 20.
     // Seen on Photos 1.9.1: the type filter is ignored, so "tried" keeps the calls apart.
     const types = ['photo', 'live_video', 'video'];
@@ -189,7 +196,7 @@ async function runAccount(account, budget) {
                     if (DRY_RUN) for (const p of Object.values(r)) fs.renameSync(p, path.join(WORK, 'dry-run-' + path.basename(p)));
                     else await upload(s, id, r);
                     if (failed[id]) { delete failed[id]; saveFailed(failed); }
-                    ok++;
+                    ok++; streak = []; budget.pauses = 0;
                     log(`ok ${id} ${f.filename} ${Object.keys(r).join('+')}${mode ? ' ' + mode : ''} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
                 } catch (e) {
                     if (stopping) break;
@@ -199,14 +206,20 @@ async function runAccount(account, budget) {
                         if (++budget.relogins > 20) throw new Error('too many session renewals');
                         break;
                     }
-                    bad++;
+                    bad++; streak.push([id, failed[id]]);
                     const msg = String(e.message).slice(0, 500);
                     failed[id] = { file: f.filename, attempts: (failed[id] ? failed[id].attempts : 0) + 1, error: msg, at: new Date().toISOString() };
                     saveFailed(failed);
                     log(`FAILED ${id} ${f.filename}: ${msg}`);
                     // EXIT_ON_FAIL=true: never call set_broken. The file is skipped, the queue goes on.
                     if (env.EXIT_ON_FAIL !== 'true') await call(s, s.prefix + '.Upload.ConvertedFile', 3, 'set_broken', { id: `[${id}]`, type: '["photo","video"]' });
-                    if (bad >= 10 && ok === 0) throw new Error('first 10 files all failed, stopping: this looks like a systematic problem');
+                    if (streak.length >= BAD_STREAK) {
+                        if (budget.pauses < FREE_PAUSES) {
+                            for (const [i, before] of streak) if (before) failed[i] = before; else delete failed[i];
+                            saveFailed(failed);
+                        }
+                        throw Object.assign(new Error(`${BAD_STREAK} files failed in a row`), { busy: true });
+                    }
                 } finally {
                     cleanWork();
                 }
@@ -232,6 +245,16 @@ async function runAccount(account, budget) {
     fs.chmodSync(CONFIG, 0o600);
     const config = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
     cleanWork();
-    const budget = { n: 0, relogins: 0 };
-    for (const a of config.accounts) await runAccount(a, budget);
+    const budget = { n: 0, relogins: 0, pauses: 0 };
+    for (const a of config.accounts) for (;;) {
+        try { await runAccount(a, budget); break; } catch (e) {
+            if (!stopping && e instanceof ApiError && e.busy && SESSION_ERRORS.includes(e.code) && ++budget.relogins <= 20) { log(`session expired (${e.code}), logging in again`); continue; }
+            // Only what may pass by itself is tried again. A refused sign-in is not: DSM blocks an address after a few.
+            if (stopping || !e.busy || budget.pauses >= MAX_PAUSES) throw e;
+            budget.pauses++; budget.relogins = 0;
+            log(`${e.message}: the NAS is probably busy, next try in ${RETRY_PAUSE_MIN} min (pause ${budget.pauses} of ${MAX_PAUSES})`);
+            await pause(RETRY_PAUSE_MIN * 60000);
+            if (stopping) return;
+        }
+    }
 })().catch(e => { log(`stopped with an error: ${e.message}`); process.exitCode = 1; });

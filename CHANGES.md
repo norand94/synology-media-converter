@@ -8,6 +8,7 @@ Based on commit `e01e572` (12 July 2026). Changed in December 2026.
 - One run at a time on a machine (a lock on an abstract Unix socket, idea from upstream PR #7).
 - An expired session is renewed.
 - Photos hands every session its own share of the queue, 100 entries at a time and 20 per call. A file that failed stays in the share and blocks the next one, so the converter signs in again when only such files are left. Seen on Photos 1.9.1.
+- Ten failures in a row, or a DSM that does not answer, mean a busy NAS rather than bad files: the run waits `RETRY_PAUSE_MIN` minutes, signs in again and goes on. During the first six pauses these failures do not count against the files. A refused sign-in is never repeated, DSM would block the address.
 - `MAX_FILES` and `DRY_RUN` for a test.
 
 **Conversion**

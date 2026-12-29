@@ -35,6 +35,7 @@ If the terminal says `address blocked by DSM Auto Block`, too many sign-ins fail
 | `MAX_FILES` | Stop after this many files, `0` for no limit | `0` |
 | `DRY_RUN` | Convert, but upload nothing | `false` |
 | `EXIT_ON_FAIL` | `true`: a file that fails is written to `state/failed.json` and skipped after `MAX_ATTEMPTS` runs. `false`: Photos marks it as broken for good | `false` |
+| `RETRY_PAUSE_MIN` | After 10 failures in a row, or when DSM stops answering, the run waits this many minutes and goes on. After 24 pauses without a success it ends until the next scheduled run | `30` |
 | `MAX_ATTEMPTS` | Tries per file | `3` |
 | `USE_VAAPI` | Hardware video encoding. Tested at start, with a software fallback for every file | `false` |
 | `PHOTOS_SPACE` | `shared` or `personal`, read by `setup` | `shared` |
